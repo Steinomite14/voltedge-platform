@@ -1,0 +1,20 @@
+
+# Ignorerer det lokale Python-miljø.
+.venv/
+
+# Ignorerer Git-historikken.
+.git/
+
+# Ignorerer midlertidige Python-filer.
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Ignorerer lokale adgangsoplysninger.
+.env
+
+# Ignorerer midlertidige testfiler.
+.pytest_cache/
+
+# Ignorerer lokale VS Code-indstillinger.
+.vscode/

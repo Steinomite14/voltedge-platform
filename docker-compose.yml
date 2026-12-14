@@ -1,0 +1,52 @@
+
+services:
+
+  # Kører vores FastAPI-backend.
+  backend:
+    build: .
+    
+        # Giver backenden adgang til databaseindstillingerne.
+    environment:
+      POSTGRES_HOST: database
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    # Gør vores API tilgængeligt lokalt.
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    restart: unless-stopped
+
+    # Venter på, at databasen er klar.
+    depends_on:
+      database:
+        condition: service_healthy
+
+  # Kører vores PostgreSQL-database.
+  database:
+    image: postgres:16
+
+    # Henter databaseindstillinger fra .env.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    # Bevarer vores data, når containeren fjernes.
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    # Kontrollerer, om databasen er klar.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    restart: unless-stopped
+
+# Opretter lokal lagring til databasen.
+volumes:
+  postgres_data:

@@ -1,6 +1,12 @@
 
-# Importerer FastAPI, som anvendes til at opbygge platformens REST API.
-from fastapi import FastAPI
+# Importerer værktøjer til vores REST API.
+from fastapi import FastAPI, HTTPException
+
+# Importerer SQLAlchemys databasefejl.
+from sqlalchemy.exc import SQLAlchemyError
+
+# Importerer vores fælles databaseforbindelse.
+from app.shared.database import check_database_connection
 
 
 # Initialiserer VoltEdges backend.
@@ -20,7 +26,7 @@ app = FastAPI(
 def root():
     """
     Returnerer grundlæggende information om VoltEdge-platformen.
-    Anvendes til at kontrollere, at backend er tilgængelig.
+    Anvendes til at kontrollere, at backend er tilgængeligt.
     """
 
     return {
@@ -89,3 +95,37 @@ def get_contexts():
             }
         ]
     }
+
+
+# ---------------------------------------------------------
+# DATABASE HEALTH CHECK
+# ---------------------------------------------------------
+
+@app.get("/health/database")
+def database_health_check():
+    """
+    Kontrollerer, om VoltEdges backend kan kommunikere
+    med PostgreSQL.
+
+    Understøtter løsningsmål L4 om driftsstabilitet
+    og monitorering.
+    """
+
+    try:
+        if check_database_connection():
+            return {
+                "database": "PostgreSQL",
+                "status": "healthy"
+            }
+
+    except SQLAlchemyError:
+        # Undgår at vise følsomme databaseoplysninger.
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable"
+        )
+
+    raise HTTPException(
+        status_code=503,
+        detail="Database health check failed"
+    )
