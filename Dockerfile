@@ -20,6 +20,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Kopierer vores VoltEdge-backend ind i containeren.
 COPY app ./app
 
+# Kopierer Alembics konfiguration og databasemigrationer.
+COPY alembic.ini .
+COPY migrations ./migrations
+
 # Dokumenterer, hvilken port vores backend bruger.
 EXPOSE 8000
 
