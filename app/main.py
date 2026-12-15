@@ -2,6 +2,9 @@
 # Importerer API'et til ladestanderintegration.
 from app.charger_integration.router import router as charger_router
 
+# Importerer API'et til partnerintegration.
+from app.partner_integration.router import router as partner_router
+
 # Importerer værktøjer til vores REST API.
 from fastapi import FastAPI, HTTPException
 
@@ -134,3 +137,9 @@ def database_health_check():
     )
 # Registrerer ladestanderintegrationens API.
 app.include_router(charger_router)
+
+# Registrerer ladestanderintegrationens API.
+app.include_router(charger_router)
+
+# Registrerer partnerintegrationens API.
+app.include_router(partner_router)
