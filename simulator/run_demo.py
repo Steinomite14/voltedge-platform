@@ -1,15 +1,14 @@
 
-# Importerer værktøjer til HTTP-kald og syntetiske data.
+# Importerer værktøjer til syntetiske data og API-kald.
 import json
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from getpass import getpass
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from uuid import uuid4
 
 
-# Adressen på VoltEdges integrations-API.
 BASE_URL = "http://127.0.0.1:8000/api/v1/chargers/events"
 
 
@@ -28,100 +27,137 @@ def send_event(vendor_id, payload, api_key):
 
     try:
         with urlopen(request, timeout=10) as response:
+
             result = json.loads(response.read())
 
             print(
                 vendor_id,
                 response.status,
-                result["status"]
+                result["status"],
+                result.get("session")
             )
 
+            return result
+
     except HTTPError as error:
+
         print(
             vendor_id,
             error.code,
             error.read().decode("utf-8")
         )
 
+        return None
+
 
 def run_demo():
-    """
-    Simulerer forskellige leverandørformater baseret
-    på datagrundlaget i eksamenscasens A7.
-    """
+    """Simulerer komplette ladesessioner fra to leverandører."""
 
-    # Indlæser API-nøgler uden at vise dem i terminalen.
     key_a = getpass("API key for ChargeFlow: ")
     key_b = getpass("API key for NordCharge: ")
 
-    timestamp = datetime.now(timezone.utc).isoformat()
-
-    # Sikrer nye hændelses-ID'er ved hver demokørsel.
     demo_id = str(uuid4())
 
-    # Leverandør A anvender watt og watt-timer.
+    # Simulerer en afsluttet opladning på 30 minutter.
+    start = datetime.now(timezone.utc) - timedelta(minutes=30)
+
+    print("\n--- ChargeFlow session ---")
+
     payload_a = {
-        "messageId": f"{demo_id}-A",
-        "type": "MeterValues",
+        "messageId": f"{demo_id}-A-START",
+        "type": "StartTransaction",
         "stationId": "CH-001",
         "connectorId": 1,
         "transactionId": f"{demo_id}-SESSION-A",
-        "timestamp": timestamp,
-        "powerW": 11000,
-        "voltage": 230,
-        "current": 16,
-        "energyWh": 5500,
+        "timestamp": start.isoformat(),
+        "energyWh": 0,
         "state": "Charging"
     }
 
-    # Leverandør B anvender kilowatt og kilowatt-timer.
+    send_event("VENDOR-A", payload_a, key_a)
+
+    # Måling efter 15 minutters opladning.
+    measurement_a = {
+        **payload_a,
+        "messageId": f"{demo_id}-A-METER",
+        "type": "MeterValues",
+        "timestamp": (
+            start + timedelta(minutes=15)
+        ).isoformat(),
+        "powerW": 11000,
+        "voltage": 230,
+        "current": 16,
+        "energyWh": 2750
+    }
+
+    send_event("VENDOR-A", measurement_a, key_a)
+
+    # Afslutter sessionen efter 30 minutter.
+    end_a = {
+        **payload_a,
+        "messageId": f"{demo_id}-A-END",
+        "type": "StopTransaction",
+        "timestamp": (
+            start + timedelta(minutes=30)
+        ).isoformat(),
+        "energyWh": 5500,
+        "state": "Available"
+    }
+
+    send_event("VENDOR-A", end_a, key_a)
+
+    print("\n--- NordCharge session ---")
+
     payload_b = {
-        "event_id": f"{demo_id}-B",
-        "event": "measurement",
+        "event_id": f"{demo_id}-B-START",
+        "event": "session_started",
         "device_id": "CH-002",
         "connector_id": 1,
         "session_id": f"{demo_id}-SESSION-B",
-        "occurred_at": timestamp,
-        "power_kw": 11,
-        "voltage_v": 230,
-        "current_a": 16,
-        "energy_kwh": 5.5,
+        "occurred_at": start.isoformat(),
+        "energy_kwh": 0,
         "status": "occupied"
     }
 
-    # Test 1: Gyldige data fra begge leverandører.
-    print("\n--- Valid events ---")
-
-    send_event("VENDOR-A", payload_a, key_a)
     send_event("VENDOR-B", payload_b, key_b)
 
-    # Test 2: Gentagen levering af samme hændelse.
-    print("\n--- Duplicate event ---")
+    measurement_b = {
+        **payload_b,
+        "event_id": f"{demo_id}-B-METER",
+        "event": "measurement",
+        "occurred_at": (
+            start + timedelta(minutes=15)
+        ).isoformat(),
+        "power_kw": 11,
+        "voltage_v": 230,
+        "current_a": 16,
+        "energy_kwh": 2.75
+    }
 
-    send_event("VENDOR-A", payload_a, key_a)
+    send_event("VENDOR-B", measurement_b, key_b)
 
-    # Test 3: Ugyldig negativ effekt.
-    print("\n--- Invalid measurement ---")
+    end_b = {
+        **payload_b,
+        "event_id": f"{demo_id}-B-END",
+        "event": "session_ended",
+        "occurred_at": (
+            start + timedelta(minutes=30)
+        ).isoformat(),
+        "energy_kwh": 5.5,
+        "status": "available"
+    }
 
-    invalid_payload = payload_a.copy()
-    invalid_payload["messageId"] = f"{demo_id}-INVALID"
-    invalid_payload["powerW"] = -11000
+    send_event("VENDOR-B", end_b, key_b)
 
-    send_event("VENDOR-A", invalid_payload, key_a)
+    # Kontrollerer, at en afslutning ikke behandles to gange.
+    print("\n--- Duplicate session end ---")
 
-    # Test 4: Forsøg på adgang til en anden leverandørs ladestander.
-    print("\n--- Unauthorized charger ---")
+    send_event("VENDOR-A", end_a, key_a)
 
-    wrong_charger = payload_a.copy()
-    wrong_charger["messageId"] = f"{demo_id}-WRONG"
-    wrong_charger["stationId"] = "CH-002"
-
-    send_event("VENDOR-A", wrong_charger, key_a)
-
-    # Test 5: Forkert API-nøgle.
+    # Kontrollerer ugyldig adgang.
     print("\n--- Invalid API key ---")
 
-    send_event("VENDOR-A", payload_a, "invalid-key")
+    send_event("VENDOR-B", payload_b, "invalid-key")
 
 
 if __name__ == "__main__":

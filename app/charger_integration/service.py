@@ -1,3 +1,6 @@
+# Importerer sessionsstyring fra K3.
+from app.session_management.service import process_session_event
+from app.session_management.domain import SessionRuleError
 
 # Importerer værktøjer til logning og fejlhåndtering.
 import logging
@@ -164,6 +167,7 @@ def process_vendor_event(vendor_id: str, payload: dict):
                     "event_id": str(event.event_id)
                 }
 
+            
             # Udtrækker telemetri fra A7.1 og A7.2.
             measurements = {
                 "power_kw": event.power_kw,
@@ -178,9 +182,8 @@ def process_vendor_event(vendor_id: str, payload: dict):
                 "error_code": event.error_code
             }
 
-            # Gemmer kun telemetri, hvis hændelsen indeholder data.
+            # Gemmer telemetri, hvis hændelsen indeholder data.
             if any(value is not None for value in measurements.values()):
-
                 db.add(
                     TelemetryRecord(
                         event_id=event.event_id,
@@ -188,6 +191,26 @@ def process_vendor_event(vendor_id: str, payload: dict):
                     )
                 )
 
+            # Sender hændelsen videre til K3 én enkelt gang.
+            try:
+                with db.begin_nested():
+                    session_result = process_session_event(
+                        db, event
+                    )
+
+            except SessionRuleError as error:
+                logger.warning(
+                    "Session event rejected: event=%s reason=%s",
+                    event.event_id,
+                    str(error)
+                )
+
+                return reject_event(
+                    raw_event,
+                    str(error)
+                )
+
+            # Registrerer hændelsen som færdigbehandlet.
             raw_event.processing_status = "processed"
 
             logger.info(
@@ -196,8 +219,10 @@ def process_vendor_event(vendor_id: str, payload: dict):
                 event.event_id
             )
 
+            # Returnerer resultatet fra K1 og K3.
             return {
                 "status": "processed",
                 "event_id": str(event.event_id),
-                "event": normalized_payload
+                "event": normalized_payload,
+                "session": session_result
             }
