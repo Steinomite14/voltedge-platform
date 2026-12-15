@@ -1,0 +1,23 @@
+
+services:
+  backend:
+
+    # Giver containeren direkte adgang til vores lokale kode.
+    volumes:
+      - ./app:/app/app
+      - ./migrations:/app/migrations
+      - ./alembic.ini:/app/alembic.ini
+
+    # Genstarter automatisk backend ved ændringer i Python-koden.
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - /app/app

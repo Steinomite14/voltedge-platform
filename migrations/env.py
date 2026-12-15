@@ -13,6 +13,8 @@ from app.shared.base import Base
 # Registrerer databasemodellerne fra ladestanderintegration.
 from app.charger_integration import models
 
+# Registrerer modellerne til events og telemetri.
+from app.charger_integration import event_models
 
 # Henter Alembics konfiguration.
 config = context.config
