@@ -63,8 +63,16 @@ bounded contexts, én backend og én fælles PostgreSQL-database.
 
 ## Lokal installation
 
-Klon repositoryet med autoriseret adgang, og checkout den relevante
-udviklingsbranch.
+Klon repositoryet med autoriseret adgang, og checkout `main`.
+
+Forudsætninger:
+
+- Git
+- Docker Desktop med Docker Compose
+- Python 3.12
+- Power BI Desktop til BI-rapporten
+
+Repositoryet er privat. Eksaminator og censor skal have adgang.
 
 Kopiér .env.example til .env ved første installation.
 Udfyld databaseindstillinger og separate API-nøgler til leverandører
@@ -131,7 +139,17 @@ docker compose exec backend python -m app.analytics.seed_onboarding
 docker compose exec backend python -m app.analytics.create_views
 ```
 
-Power BI anvender analytiske SQL-views med begrænset læseadgang.
+Power BI anvender fem analytiske SQL-views i schemaet `analytics`:
+
+- `v_sessions`
+- `v_event_quality`
+- `v_telemetry`
+- `v_onboarding`
+- `v_chargers`
+
+Ved en ny installation skal en separat databasebruger med
+begrænset læseadgang oprettes. Se
+[BI-opsætning](docs/report-context.md#power-bi-og-okonomisk-datagrundlag).
 
 Rapporten indeholder tre sider:
 
@@ -139,8 +157,26 @@ Rapporten indeholder tre sider:
 - Financial Performance
 - Operational Performance
 
-Rapportfilen findes i powerbi-mappen. Rapporten er desuden
-publiceret i Power BI Service.
+Rapportfil:
+[VoltEdge Management Dashboard.pbix](powerbi/VoltEdge%20Management%20Dashboard.pbix).
+
+### Lokal Power BI-forbindelse
+
+| Parameter | Værdi |
+|---|---|
+| Datakilde | PostgreSQL |
+| Server | 127.0.0.1:5433 |
+| Database | voltedge (standard fra .env) |
+| Bruger | powerbi_reader |
+| Schema | analytics |
+
+Åbn PBIX-filen i Power BI Desktop, opdatér datakildeindstillinger
+og legitimationsoplysninger, og vælg Refresh.
+
+Adgangskoden oprettes lokalt og må ikke versionsstyres.
+
+Publicering og automatisk refresh i Power BI Service
+skal verificeres separat.
 
 Onboardingtider, ressourcebesparelser og økonomiske gevinster
 er scenariebaserede og må ikke fortolkes som realiserede resultater.
@@ -238,6 +274,43 @@ kan slette databasens volume.
 
 En bestået sikkerhedsscanning er ikke dokumentation for,
 at løsningen er fri for sårbarheder.
+
+## Sammenhæng mellem løsningsmål og implementering
+
+| Mål | Teknisk bidrag | Begrænsning |
+|---|---|---|
+| L1 | Standardiseret partner-API og onboardingscenarier | Faktisk onboardingtid er ikke målt |
+| L2 | ACL og fælles CanonicalEvent-kontrakt | To simulerede leverandørformater |
+| L3 | Sessionsregler, eventreferencer og afregningsgrundlag | Ikke fuld finansiel afstemning |
+| L4 | Health checks, logning, ML, BI og CI/CD | Ingen dokumenteret produktionsoppetid |
+
+## Anvendelse af generativ AI
+
+ChatGPT er anvendt som faglig og teknisk sparringspartner
+i udviklingen af VoltEdge-platformen, herunder:
+
+- Arkitekturdesign og Domain-Driven Design.
+- Kodeforslag og implementering.
+- Fejlfinding og kvalitetssikring.
+- Automatiserede tests og CI/CD.
+- Machine Learning og Business Intelligence.
+- Teknisk dokumentation.
+
+Udviklingen er primært gennemført som manuel AI-assisteret
+programmering i Visual Studio Code, hvor projektgruppen har
+gennemgået, implementeret og testet kodeforslag lokalt.
+
+ChatGPT har desuden assisteret med enkelte dokumentationsændringer
+direkte gennem GitHub.
+
+Kvalitetssikringen omfatter automatiserede tests, manuel API-
+og databasevalidering samt GitHub Actions.
+
+Projektgruppen har ansvaret for de endelige tekniske valg,
+løsningens funktionalitet og dokumentation.
+
+Den separate AI-deklaration i rapportens bilag beskriver
+gruppens samlede anvendelse af AI.
 
 ## Faglig dokumentation
 
