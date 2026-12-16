@@ -128,75 +128,77 @@ def process_vendor_event(vendor_id: str, payload: dict):
             # Konverterer hændelsen til JSON-kompatible data.
             normalized_payload = event.model_dump(mode="json")
 
-            # Databasen forhindrer gentagen lagring af samme event-ID.
-            statement = insert(CanonicalEventRecord).values(
-                event_id=event.event_id,
-                raw_event_id=raw_event.raw_event_id,
-                charger_id=event.charger_id,
-                event_type=event.event_type.value,
-                schema_version=event.schema_version,
-                timestamp=event.timestamp,
-                payload=normalized_payload
-            )
-
-            statement = statement.on_conflict_do_nothing(
-                index_elements=["event_id"]
-            ).returning(CanonicalEventRecord.event_id)
-
-            inserted_id = db.execute(statement).scalar_one_or_none()
-
-            # Håndterer gentagne leverancer.
-            if inserted_id is None:
-
-                existing = db.get(
-                    CanonicalEventRecord,
-                    event.event_id
-                )
-
-                # Samme ID må ikke bruges til ændrede data.
-                if existing.payload != normalized_payload:
-                    return reject_event(
-                        raw_event,
-                        "Conflicting event ID"
-                    )
-
-                raw_event.processing_status = "duplicate"
-
-                return {
-                    "status": "duplicate",
-                    "event_id": str(event.event_id)
-                }
-
-            
-            # Udtrækker telemetri fra A7.1 og A7.2.
-            measurements = {
-                "power_kw": event.power_kw,
-                "voltage_v": event.voltage_v,
-                "current_a": event.current_a,
-                "energy_delivered_kwh": event.energy_delivered_kwh,
-                "status": (
-                    event.status.value
-                    if event.status is not None
-                    else None
-                ),
-                "error_code": event.error_code
-            }
-
-            # Gemmer telemetri, hvis hændelsen indeholder data.
-            if any(value is not None for value in measurements.values()):
-                db.add(
-                    TelemetryRecord(
-                        event_id=event.event_id,
-                        **measurements
-                    )
-                )
-
-            # Sender hændelsen videre til K3 én enkelt gang.
+            # Sikrer atomisk behandling af events og sessioner.
             try:
                 with db.begin_nested():
+                    # Databasen forhindrer gentagen lagring af samme event-ID.
+                    statement = insert(CanonicalEventRecord).values(
+                        event_id=event.event_id,
+                        raw_event_id=raw_event.raw_event_id,
+                        charger_id=event.charger_id,
+                        event_type=event.event_type.value,
+                        schema_version=event.schema_version,
+                        timestamp=event.timestamp,
+                        payload=normalized_payload
+                    )
+
+                    statement = statement.on_conflict_do_nothing(
+                        index_elements=["event_id"]
+                    ).returning(CanonicalEventRecord.event_id)
+
+                    inserted_id = db.execute(statement).scalar_one_or_none()
+
+                    # Håndterer gentagne leverancer.
+                    if inserted_id is None:
+
+                        existing = db.get(
+                            CanonicalEventRecord,
+                            event.event_id
+                        )
+
+                        # Samme ID må ikke bruges til ændrede data.
+                        if existing.payload != normalized_payload:
+                            return reject_event(
+                                raw_event,
+                                "Conflicting event ID"
+                            )
+
+                        raw_event.processing_status = "duplicate"
+
+                        return {
+                            "status": "duplicate",
+                            "event_id": str(event.event_id)
+                        }
+
+
+                    # Udtrækker telemetri fra A7.1 og A7.2.
+                    measurements = {
+                        "power_kw": event.power_kw,
+                        "voltage_v": event.voltage_v,
+                        "current_a": event.current_a,
+                        "energy_delivered_kwh": event.energy_delivered_kwh,
+                        "status": (
+                            event.status.value
+                            if event.status is not None
+                            else None
+                        ),
+                        "error_code": event.error_code
+                    }
+
+                    # Gemmer telemetri, hvis hændelsen indeholder data.
+                    if any(value is not None for value in measurements.values()):
+                        db.add(
+                            TelemetryRecord(
+                                event_id=event.event_id,
+                                **measurements
+                            )
+                        )
+
+                    # Sender hændelsen videre til K3 én enkelt gang.
                     session_result = process_session_event(
                         db, event
                     )
+
 
             except SessionRuleError as error:
                 logger.warning(
