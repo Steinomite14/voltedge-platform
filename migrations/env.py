@@ -10,6 +10,9 @@ from app.shared.database import engine
 # Importerer grundklassen for vores databasemodeller.
 from app.shared.base import Base
 
+# Registrerer datamodellen til onboardinganalyse.
+from app.analytics import onboarding_models
+
 # Registrerer databasemodellerne fra ladestanderintegration.
 from app.charger_integration import models
 
