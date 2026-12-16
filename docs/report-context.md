@@ -1,6 +1,6 @@
 # VoltEdge – faglig kontekst til rapport og AI
 
-Status 16. december 2026. Dette er teknisk arbejdsdokumentation, ikke en teorikilde eller et færdigt rapportafsnit. Brug eksamenscase, pensum og gruppens rapport til at begrunde teorier og kontrollere strategiske mål. Koden er empiri for implementeringen. Arbejd på `feature/mvp-implementation`, ikke `main`. Kontrollér seneste commit og konkrete filer før formuleringer om implementeret funktionalitet.
+Afsluttende MVP-status, december 2026. Dette er teknisk arbejdsdokumentation, ikke en teorikilde eller et færdigt rapportafsnit. Brug eksamenscase, pensum og gruppens rapport til at begrunde teorier og kontrollere strategiske mål. Koden er empiri for implementeringen. Arbejd på `feature/mvp-implementation`, ikke `main`. Kontrollér seneste commit og konkrete filer før formuleringer om implementeret funktionalitet.
 
 ## 1. Problem, scope og arkitekturprincipper
 
@@ -13,7 +13,7 @@ Fragmenterede leverandørformater og integrationer gør data vanskelige at genbr
 | High Cohesion | Sessionens regler samlet i ChargingSession | K2 læser K3's ORM-model direkte |
 | Single Source of Truth | K3 ejer sessions- og afregningsgrundlaget logisk | Ikke separat database pr. domæne |
 | Traceability | Raw event, canonical event, måling og start/slut-eventreferencer | Ikke komplet finansiel afstemning |
-| Idempotens | Event-ID og ON CONFLICT; modelresultat pr. event og version | Kendt problem ved afvist K3-event, se afsnit 7 |
+| Idempotens | Event-ID og ON CONFLICT; modelresultat pr. event og version | Historisk transaktionsfejl rettet og manuelt integrationstestet; se afsnit 7 |
 | Security by Design / Least Privilege | API-nøgler, validering, scope, lokale porte, constraints | BI-læserolle, TLS, central secrets og scanning endnu ikke demonstreret |
 
 Modulær monolit frem for microservices: mindre deployment- og integrationskompleksitet; ikke uafhængig skalering eller fuld data-/fejlisolation. Eventorienteret datamodel og synkron intern servicebehandling, **ikke** event sourcing, asynkron eventbus eller fuld CQRS. Analytics views og partnerprojektion er read models, ikke i sig selv CQRS.
@@ -37,7 +37,7 @@ flowchart LR
  K3 --> AN[Analytics views]
  ML --> AN
  O[Onboardingscenarier] --> AN
- AN -.-> BI[Power BI]
+ AN --> BI[Power BI]
 ```
 
 ACL oversætter ChargeFlows W/Wh og NordCharges kW/kWh til fælles kW/kWh, status og eventtyper. CanonicalEvent er en versioneret integrationskontrakt (kan diskuteres som Published Language), ikke nødvendigvis et formaliseret Shared Kernel i Evans' betydning. K1 er upstream for K3; K3 er upstream for K2. K2 har en direkte læseafhængighed til K3; kald det ikke en fuldt isoleret Open Host Service mellem interne domæner. K2 tilbyder et standardiseret eksternt API. Kilde: `app/charger_integration/adapters.py`, `app/shared/contracts/charger_events.py`, de tre modulers services.
@@ -146,7 +146,7 @@ erDiagram
  }
 ```
 
-Forenklet fysisk ER-diagram; ikke alle kolonner vises. Partner_onboarding er en separat scenarietabel uden FK til de to hardcodede K2-partnere. Connector-relationen til sessions håndteres i kode; der er ikke en sammensat connector-FK i sessionstabellen. Sessions kobles til øvrig telemetri analytisk via vendor_id, charger_id, connector_id og vendor_session_id fra canonical payload; start/slut har eksplicitte FK'er. Alembic-versionstabellen er teknisk metadata, ikke forretningsdata. Kilde: `app/charger_integration/models.py`, `event_models.py`, `app/session_management/models.py`, `app/anomaly_detection/models.py`, `app/analytics/onboarding_models.py` (lokal), migrationer.
+Forenklet fysisk ER-diagram; ikke alle kolonner vises. Partner_onboarding er en separat scenarietabel uden FK til de to hardcodede K2-partnere. Connector-relationen til sessions håndteres i kode; der er ikke en sammensat connector-FK i sessionstabellen. Sessions kobles til øvrig telemetri analytisk via vendor_id, charger_id, connector_id og vendor_session_id fra canonical payload; start/slut har eksplicitte FK'er. Alembic-versionstabellen er teknisk metadata, ikke forretningsdata. Kilde: `app/charger_integration/models.py`, `event_models.py`, `app/session_management/models.py`, `app/anomaly_detection/models.py`, `app/analytics/onboarding_models.py`, migrationer.
 
 A7-kobling: A7.1 telemetri/status; A7.2 session, identitet, tid og energi; A7.3 forenklet tarif/afregningsgrundlag; A7.4 enkelte felter til firmware, heartbeat og error code, men ikke komplet incident/maintenance-model; A7.5 eksterne data ikke integreret. Registry-felter er ikke ensbetydende med at status eller heartbeat løbende opdateres. Rå JSONB bevarer originaldata; relationelle modeller gør centrale felter analyserbare. Tidszoner valideres, analytics-datoer i Europe/Copenhagen. Registreringstid og historisk simuleret eventtid er forskellige; deres differens er ikke realistisk latency.
 
@@ -156,39 +156,156 @@ Isolation Forest, 100 træer, 1.000 syntetiske normalobservationer, seed 42, con
 
 Observeret lokalt: 1.018 analyserede målinger, 61 klassificeret afvigende (5,99 %); ikke dokumenteret fejlrate. Simulatoren sender start/meter/end gennem API, og introducerer dubletter og ugyldige hændelser. Én stor kørsel med 1.000 sessioner + smoke-test med 10; tidligere data ligger også i databasen. Testdata er ikke faktiske VoltEdge-data.
 
-Analytics-schema med planlagte/udleverede views (kørsel endnu ikke bekræftet): `v_sessions` (økonomi), `v_event_quality` (modtagne events), `v_telemetry` (godkendte events, ML og sessionkobling), `v_onboarding` (scenarier), `v_chargers` (register). Kilde: `app/analytics/create_views.py` efter push. Samme database, ikke fysisk warehouse. BI skal bruge begrænset læseadgang til views, ikke appens ejerlogin. Planlæg tre sider: Strategic, Financial og Operational. Undgå at summere sessionsbeløb efter en 1:N join med telemetri; bevar sessionsgrain. ML-rate = afvigelser / analyserede målinger; afvisningsrate = afviste / modtagne events; dubletter separat. Billing completeness er en sporbarhedsindikator, ikke fuld afstemning. Oppetid, MTTR, MTBF og faktisk ressourcebesparelse kræver yderligere data.
+Analytics-schema med planlagte/udleverede views (kørsel endnu ikke bekræftet): `v_sessions` (økonomi), `v_event_quality` (modtagne events), `v_telemetry` (godkendte events, ML og sessionkobling), `v_onboarding` (scenarier), `v_chargers` (register). Kilde: `app/analytics/create_views.py`. Samme database, ikke fysisk warehouse. BI skal bruge begrænset læseadgang til views, ikke appens ejerlogin. Planlæg tre sider: Strategic, Financial og Operational. Undgå at summere sessionsbeløb efter en 1:N join med telemetri; bevar sessionsgrain. ML-rate = afvigelser / analyserede målinger; afvisningsrate = afviste / modtagne events; dubletter separat. Billing completeness er en sporbarhedsindikator, ikke fuld afstemning. Oppetid, MTTR, MTBF og faktisk ressourcebesparelse kræver yderligere data.
 
 Partneronboarding: 20 fiktive partnere i to matchede scenarier (40 rækker), baseline 90,15 dage og 69,45 arbejdstimer i gennemsnit; target 19,70 dage og 19,40 timer. Simuleret forskel 70,45 dage og 50,05 timer pr. partner; reduktion ca. 78,15 % og 72,07 %. Ved antaget 500 DKK/time og 20 partnere er potentiel frigjort ressourceværdi 500.500 DKK før investering og drift. Ikke kontant besparelse, ikke målt onboarding eller realiseret gevinst. K2 har ikke et dynamisk onboardingworkflow. Casens ambition måneder til uger skal verificeres i original case; talintervaller og timesats er egne antagelser.
 
 ## 6. DevSecOps og deployment
 
+GitHub Actions er implementeret i `.github/workflows/ci.yml`.
+Pipelinen starter ved push til main og feature branches samt
+pull requests mod main.
+
 ```mermaid
-flowchart LR
- DEV[VS Code / Git feature branch] --> GH[GitHub]
- GH -.-> CI[Planlagt GitHub Actions build og test]
- subgraph LOCAL[Docker Compose lokalt]
- API[FastAPI backend] --> DB[(PostgreSQL 16 / named volume)]
- end
- DEV --> API
- SIM[Simulator / localhost] --> API
- DB -.-> BI[Planlagt Power BI read-only]
+flowchart TD
+ A[Git Push / Pull Request] --> B[Automated Python Tests]
+ A --> C[Dependency Security Scan]
+ B --> D[Docker Build]
+ C --> D
+ D --> E[Trivy Security Scan]
+ E --> F[Automated Test Deployment]
+ F --> G[Alembic Migrations]
+ G --> H[Analytics Views]
+ H --> I[API Smoke Tests]
+ I --> J[Cleanup]
 ```
 
-| Område | Implementeret / observeret | Resterende |
+| Omr?de | Implementeret | Begr?nsning |
 |---|---|---|
-| Development | Git feature branch, requirements, Dockerfile, Compose, dev hot reload | Merge/review og opdateret README |
-| Security | .env ignoreret, eksempel uden API-nøgler, per-vendor/per-partner key, compare_digest, scope, Pydantic, DB constraints | Rotér eksponerede dev-nøgler; TLS, central secrets, non-root, dependency/image scanning, stærkere auth er forbedringer |
-| Operations | Lokal API bind 127.0.0.1, intern DB, named volume, healthcheck, pool_pre_ping, logning, 401/422/503 | BI read-only rolle, overvågning/alarmer, backup/restore og rollback-test |
-| Automation | pytest, Alembic, simulatorer, ML batch og seed scripts | CI/CD workflow med build/test, dokumenteret deployment; ingen bekræftet automatisk produktionsdeployment |
+| CI | GitHub Actions, pytest og Docker build | Ingen dokumenteret belastningstest |
+| Dependency security | pip-audit | Afh?nger af kendte s?rbarheder |
+| Container security | Trivy, HIGH og CRITICAL | S?rbarheder uden rettelser rapporteres separat |
+| CD | Automatisk deployment til midlertidigt testmilj? | Ingen produktionsdeployment |
+| Database | Alembic og automatisk oprettelse af analytics views | Ingen automatisk databasegendannelse |
+| Smoke tests | API, health endpoints og databaseforbindelse | Ikke fuld end-to-end-validering |
+| Branch protection | Regler og statuskontroller konfigureret | Ikke h?ndh?vet grundet abonnement |
+| Rollback | Manuel procedure i docs/rollback.md | Ikke praktisk valideret |
+| BI-sikkerhed | Begr?nset l?seadgang til analytics views | Ingen fuld produktionsm?ssig identitetsstyring |
 
-24 pytest-tests bestået observeret før to ekstra evalueringstests blev tilføjet; verificér aktuelt antal ved ny kørsel. GitHub viser kode, ikke lokale PostgreSQL-rækker eller automatisk beståede tests. Test både korrekt/ukorrekt API-key, partner-scope, duplicates, sessionsinvariants, migrationer og ML. Ingen påstand om sikkerhedscertificering. Kilder: `Dockerfile`, `docker-compose.yml`, `docker-compose.dev.yml`, `.gitignore`, `.env.example`, routers, `app/shared/database.py`, `tests/`.
+Seneste lokale validering viste 26 best?ede Python-tests.
+GitHub Actions har gennemf?rt CI og automatiseret testdeployment
+med gr?nne statuskontroller.
 
-## 7. Kendte svagheder og bevidste fravalg
+Trivy identificerede tidligere alvorlige s?rbarheder i Linux-
+systempakker. Dockerfile blev opdateret, hvorefter scanningen
+blev konfigureret risikobaseret. Alvorlige s?rbarheder med
+tilg?ngelige rettelser kan blokere pipelinen, mens en separat
+ikke-blokerende scanning rapporterer alle HIGH og CRITICAL fund.
 
-- K1 indsætter canonical event og telemetri før nested transaction omkring K3. En afvist K3-transition kan derfor efterlade canonical/telemetri, og retry kan fejlagtigt blive duplicate. Analytics/ML filtrerer processed råevents, men det er ikke en fuld rettelse. Flyt relevante inserts ind i samme savepoint og integrationstest rollback; bevar rå afvisning til audit. Historiske rækker kræver særskilt vurdering.
-- Tidligere dobbelt kald til sessionsservice blev rettet; én registrering af charger-router efter lokal rettelse. Kontroller på ny branch. AI-assisteret kode kræver menneskelig review.
-- Ingen komplet OCPP, eventbus, microservices, partnerportal, dynamic partner registry, komplet fakturering, real-time ML, warehouse eller clouddeployment. Partnere/scopes hardcodet og K2 query uden pagination. Samme database er enkel, men giver ressource- og schemaafhængighed.
-- SQL views oprettes af versionsstyret script, ikke Alembic; rækkefølge og reproducerbar opstart skal dokumenteres. Status for views, BI-rolle, CI/CD og endelig BI skal opdateres efter test.
+En gr?n pipeline dokumenterer best?ede konfigurerede kontroller,
+ikke frav?r af s?rbarheder.
+
+CD demonstreres gennem automatiseret udrulning til et isoleret
+testmilj? p? GitHub Actions. Milj?et fjernes efter testen.
+Der er ikke etableret et permanent staging- eller produktionsmilj?.
+Docker-imaget genbygges i deploymentjobbet frem for at genbruge
+pr?cis det tidligere sikkerhedsscannede image.
+
+Sikkerhed underst?ttes desuden gennem API-n?gler, inputvalidering,
+scope, databasebegr?nsninger, lokale porte og adskillelse af
+adgangsoplysninger fra kildekoden. TLS, central secrets management
+og st?rkere identitetsstyring anbefales ved produktionsmodning.
+Eventuelt eksponerede udviklingsn?gler b?r roteres.
+
+## 7. Kendte svagheder, kvalitetssikring og bevidste fravalg
+
+### Transaktionsintegritet
+
+Under udviklingen blev der identificeret fire historiske sessioner,
+hvor b?de start- og sluth?ndelser var registreret som rejected,
+selvom sessionerne var afsluttet.
+
+Ved den observerede databasekontrol var der 1.016 sessioner,
+hvoraf 1.012 havde komplet afregningsgrundlag efter den
+implementerede sporbarhedsindikator. Det svarer til 99,61 procent.
+
+De historiske fejl er forenelige med tidligere dobbelt kald
+til sessionsbehandlingen, men den pr?cise ?rsag er ikke endeligt
+bevist alene gennem databaseobservationerne.
+
+En separat svaghed blev identificeret i K1's transaktionsh?ndtering:
+canonical events og telemetri kunne blive gemt f?r K3's savepoint.
+
+Dette er rettet i app/charger_integration/service.py.
+Canonical event, telemetri og sessionsbehandling ligger nu
+inden for samme nested transaction.
+
+Ved en afvist sessionstransaktion rulles disse ?ndringer tilbage,
+mens raw event og afvisnings?rsag bevares.
+
+Rettelsen blev manuelt integrationstestet i PostgreSQL med en
+m?leh?ndelse til en ikke-eksisterende session:
+
+| Kontrol | Observeret resultat |
+|---|---|
+| Processing status | rejected |
+| Rejection reason | Session not found |
+| Canonical events | 0 |
+| Telemetry records | 0 |
+| Manuel integrationstest | Best?et |
+
+Rettelsen er pushet til GitHub, og den eksisterende CI-pipeline
+er efterf?lgende best?et.
+
+De fire historiske sessioner er bevaret. Kode?ndringen reparerer
+ikke automatisk eksisterende data eller tidligere afviste events.
+
+Den manuelle integrationstest er ikke implementeret som en
+permanent automatiseret regressionstest.
+
+### Power BI og ?konomisk datagrundlag
+
+Power BI-rapporten er implementeret og publiceret i Power BI Service.
+Rapportfilen findes i repositoryets powerbi-mappe.
+
+Rapporten indeholder:
+
+- Strategic Performance
+- Financial Performance
+- Operational Performance
+
+Power BI anvender analytiske views og en begr?nset l?serolle.
+Rapporten er et internt beslutningsv?rkt?j og ikke et
+fuldst?ndigt ?konomi-, fakturerings- eller afregningssystem.
+
+Billing completeness er en sporbarhedsindikator og ikke
+dokumentation for fuld finansiel afstemning.
+
+Onboardingscenarier og ?konomiske beregninger er syntetiske.
+Potentielle ressourcebesparelser er ikke realiserede gevinster.
+Den publicerede rapports automatiske dataopdatering er ikke
+dokumenteret som implementeret.
+
+### Arkitekturm?ssige og operationelle begr?nsninger
+
+- Ingen komplet OCPP-implementering.
+- Ingen eventbus eller selvst?ndigt deployede microservices.
+- Synkron afh?ngighed mellem K1 og K3.
+- F?lles database som potentiel flaskehals og single point of failure.
+- Ingen dokumenteret belastningstest eller uafh?ngig skalering.
+- Eksisterende sessionsr?kker beskyttes med with_for_update(),
+  men samtidighed er ikke fuldt belastningstestet.
+- Hardcodede partner-scopes og ingen dynamisk partneradministration.
+- Ingen komplet fakturering, momsberegning eller settlement.
+- Ingen realtidsbaseret ML eller dokumenteret pr?diktion af nedbrud.
+- Ingen fysisk data warehouse.
+- Ingen produktionsdeployment.
+- Ingen automatiseret rollback eller l?bende databasebackup.
+- SQL-views etableres gennem et separat versionsstyret script.
+- AI-assisteret kode kr?ver menneskelig gennemgang og validering.
+
+Disse begr?nsninger skal behandles som faglige trade-offs og
+videreudviklingsmuligheder, ikke som implementeret funktionalitet.
 
 ## 8. Instruktion til gruppens AI
 

@@ -1,8 +1,15 @@
+@'
 # VoltEdge Platform
 
-Modulær integrations- og dataplatform til eksamensprojektet om VoltEdge Mobility A/S. Formålet er at reducere kompleksiteten i et fragmenteret systemlandskab og skabe et ensartet internt beslutningsgrundlag. Alle driftsdata er syntetiske; projektet er en MVP, ikke et produktionssystem.
+Modulær integrations- og dataplatform udviklet som eksamensprojekt
+på professionsbacheloruddannelsen i Økonomi og IT.
 
-**Udviklingsbranch:** `feature/mvp-implementation`. Til rapportarbejde: læs [docs/report-context.md](docs/report-context.md) og verificér altid den aktuelle kode på denne branch.
+Løsningen adresserer VoltEdge Mobility A/S' fragmenterede
+systemlandskab gennem standardiserede integrationer, konsistent
+databehandling og et fælles økonomisk og operationelt beslutningsgrundlag.
+
+Projektet er en fungerende MVP baseret på syntetiske data og er
+ikke et produktionsklart system.
 
 ## Arkitektur
 
@@ -15,33 +22,58 @@ flowchart LR
  K3 --> DB
  DB --> K2[K2 Partner Integration]
  K2 --> P[Eksterne partnere]
- DB --> ML[Isolation Forest batch]
+ DB --> ML[Isolation Forest]
  ML --> DB
  O[Simuleret partneronboarding] --> DB
- DB --> V[Analytics SQL views]
- V -.-> BI[Power BI - planlagt]
+ DB --> V[Analytics SQL Views]
+ V --> BI[Power BI]
 ```
 
-Python 3.12, FastAPI, Pydantic, SQLAlchemy, PostgreSQL 16, Alembic, Docker Compose, pytest, NumPy og scikit-learn. Én backend, én fysisk database, tre bounded contexts og understøttende analysemoduler. Ingen broker eller uafhængigt deployede microservices.
+Løsningen er implementeret som en modulær monolit med tre
+bounded contexts, én backend og én fælles PostgreSQL-database.
+
+## Teknologier
+
+- Python 3.12
+- FastAPI og Pydantic
+- SQLAlchemy og PostgreSQL 16
+- Alembic
+- Docker og Docker Compose
+- Scikit-learn og NumPy
+- Power BI
+- Pytest
+- GitHub Actions
+- pip-audit og Trivy
 
 ## Projektstruktur
 
 | Sti | Ansvar |
 |---|---|
-| `app/charger_integration/` | K1: leverandøradaptere, validering, rådata, canonical events, telemetri |
-| `app/session_management/` | K3: sessionslivscyklus, domæneregler, afregningsgrundlag |
-| `app/partner_integration/` | K2: partner-API og adgangsafgrænsning |
-| `app/shared/` | Fælles integrationskontrakt og teknisk databasefundament |
-| `app/anomaly_detection/` | ML-træning, batchanalyse, resultater og evaluering |
-| `app/analytics/` | Onboardingscenarier og analyseviews (verificér efter lokal push) |
-| `migrations/` | Alembic databaseændringer |
-| `simulator/` | Leverandørsimulation, demo og større datasæt |
-| `tests/` | Automatiserede tests |
-| `powerbi/` | Planlagt BI-leverance |
+| app/charger_integration/ | K1: Leverandørintegration, ACL og normalisering |
+| app/partner_integration/ | K2: Partner-API og adgangskontrol |
+| app/session_management/ | K3: Sessionsbehandling og afregningsgrundlag |
+| app/shared/ | Fælles datakontrakter og databasefundament |
+| app/anomaly_detection/ | Maskinlæring og afvigelsesdetektion |
+| app/analytics/ | Analytics views og onboardingscenarier |
+| migrations/ | Databasemigrationer |
+| simulator/ | Simulering og syntetisk datagenerering |
+| tests/ | Automatiserede tests |
+| powerbi/ | Power BI-rapport |
+| docs/ | Teknisk og faglig dokumentation |
+| .github/workflows/ | CI/CD og automatiserede sikkerhedskontroller |
 
-## Lokal opstart (PowerShell)
+## Lokal installation
 
-Klon repository med autoriseret adgang, og checkout udviklingsbranchen. Kopiér `.env.example` til `.env` **kun ved første opsætning**, og udfyld databaseindstillinger samt fire separate API-nøgler. Del aldrig `.env` eller rigtige nøgler. Generér eksempelvis hver nøgle med `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+Klon repositoryet med autoriseret adgang, og checkout den relevante
+udviklingsbranch.
+
+Kopiér .env.example til .env ved første installation.
+Udfyld databaseindstillinger og separate API-nøgler til leverandører
+og partnere.
+
+Adgangsoplysninger må ikke versionsstyres eller deles.
+
+Start løsningen:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
@@ -49,24 +81,170 @@ docker compose exec backend alembic upgrade head
 docker compose exec backend python -m app.charger_integration.seed
 ```
 
-Swagger: http://127.0.0.1:8000/docs. Health checks: `/health`, `/health/database`. API: `POST /api/v1/chargers/events/{vendor_id}` og `GET /api/v1/partners/{partner_id}/sessions`, begge med `X-API-Key`. Partner A ser CH-001, partner B CH-002.
+Swagger:
+http://127.0.0.1:8000/docs
+
+Centrale endpoints:
+
+- GET /health
+- GET /health/database
+- GET /api/v1/contexts
+- POST /api/v1/chargers/events/{vendor_id}
+- GET /api/v1/partners/{partner_id}/sessions
+
+Leverandør- og partnerendpoints kræver X-API-Key.
+
+## Simulering og datagenerering
 
 ```powershell
 python simulator/run_demo.py
 python simulator/generate_data.py --sessions 10 --smoke-test
-# Kun hvis større datasæt ønskes; hver kørsel tilføjer nye sessioner:
+```
+
+Et større syntetisk datasæt kan genereres med:
+
+```powershell
 python simulator/generate_data.py --sessions 1000
+```
+
+Hver kørsel tilføjer nye data til databasen.
+
+## Machine Learning
+
+Isolation Forest anvendes til at identificere afvigelser i
+ladestandernes effekt, spænding og strømstyrke.
+
+```powershell
 docker compose exec backend python -m app.anomaly_detection.service
 docker compose exec backend python -m app.anomaly_detection.evaluation
-# Efter analytics-filer og migration er pushet:
+```
+
+Modellen anvender syntetiske træningsdata og batchbehandling.
+Den identificerer statistiske afvigelser, ikke dokumenterede
+hardwarefejl eller fremtidige nedbrud.
+
+## Business Intelligence
+
+Analytics views etableres gennem:
+
+```powershell
 docker compose exec backend python -m app.analytics.seed_onboarding
 docker compose exec backend python -m app.analytics.create_views
 ```
 
-Lokale tests: opret/aktivér Python 3.12-venv, installér `python -m pip install -r requirements.txt`, kør `python -m pytest tests/ -v`. Stop miljøet med `docker compose -f docker-compose.yml -f docker-compose.dev.yml stop` (data bevares). Undgå `down -v`, medmindre databasen bevidst skal slettes.
+Power BI anvender analytiske SQL-views med begrænset læseadgang.
 
-## Status og begrænsninger pr. 16. december 2026
+Rapporten indeholder tre sider:
 
-K1, K2, K3 og ML er demonstreret lokalt; seneste observerede ML-batch gav samlet 1.018 analyserede målinger og 61 modelafvigelser (5,99 %). Onboardingscenarier er demonstreret lokalt (20 partnere i to scenarier). Analytics-views er designet, men lokal kørsel endnu ikke bekræftet. CI/CD, BI-læserolle, Power BI-rapport og afsluttende integrationstest er resterende arbejde. GitHub-koden indeholdt ved dokumentets udarbejdelse domæner og ML, men endnu ikke de nye lokale analytics-filer. Opdatér status efter push/test.
+- Strategic Performance
+- Financial Performance
+- Operational Performance
 
-Ingen fuld OCPP, dynamisk partneradministration, fakturering/settlement, realtids-ML, clouddeployment eller dokumenterede faktiske besparelser. Se den faglige kontekst for detaljer og kendte svagheder.
+Rapportfilen findes i powerbi-mappen. Rapporten er desuden
+publiceret i Power BI Service.
+
+Onboardingtider, ressourcebesparelser og økonomiske gevinster
+er scenariebaserede og må ikke fortolkes som realiserede resultater.
+
+Den lokale database og dens indhold versionsstyres ikke i Git.
+
+## CI/CD og DevSecOps
+
+GitHub Actions gennemfører automatiserede kontroller ved push
+til main og feature branches samt pull requests mod main.
+
+```mermaid
+flowchart TD
+ A[Push / Pull Request] --> B[Automated Python Tests]
+ A --> C[Dependency Security Scan]
+ B --> D[Docker Build]
+ C --> D
+ D --> E[Trivy Security Scan]
+ E --> F[Automated Test Deployment]
+ F --> G[Database Migrations]
+ G --> H[Create Analytics Views]
+ H --> I[API Smoke Tests]
+ I --> J[Cleanup]
+```
+
+Pipelinen omfatter:
+
+- 26 automatiserede Python-tests ved seneste validering.
+- Sikkerhedsscanning af Python-afhængigheder med pip-audit.
+- Automatisk Docker build.
+- Risikobaseret containerscanning med Trivy.
+- Rapportering af alvorlige sårbarheder uden tilgængelige rettelser.
+- Automatisk deployment til et midlertidigt testmiljø.
+- Databasemigrationer og etablering af analytics views.
+- API smoke tests.
+- Containerlogs ved fejl og automatisk oprydning.
+
+CD er afgrænset til et midlertidigt testmiljø.
+Produktionsdeployment er ikke implementeret.
+
+Docker-imaget genbygges i testdeploymentet. Der anvendes
+ikke et versionsstyret release-image på tværs af alle jobs.
+
+Branch protection er konfigureret, men håndhævelsen er begrænset
+af GitHub-abonnementet. Statuskontroller gennemgås derfor manuelt
+inden merge.
+
+## Test og dataintegritet
+
+Lokale automatiserede tests:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+K1 og K3 anvender atomisk transaktionsbehandling, så canonical
+events, telemetri og sessionsændringer rulles tilbage ved
+afviste sessionshændelser. Den oprindelige råhændelse bevares.
+
+Rettelsen er valideret gennem en manuel PostgreSQL-integrationstest.
+Testen er ikke en permanent del af CI-pipelinen.
+
+Fire historiske testsessioner med inkonsistent afregningsgrundlag
+er bevaret som dokumentation for tidligere udviklingsfejl.
+
+## Rollback og drift
+
+En manuel rollback- og databasegendannelsesprocedure findes i:
+
+[docs/rollback.md](docs/rollback.md)
+
+Proceduren er dokumenteret, men ikke praktisk valideret.
+
+Stop det lokale miljø uden at slette data:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml stop
+```
+
+Undgå docker compose down -v i det lokale miljø, da kommandoen
+kan slette databasens volume.
+
+## Afgrænsninger
+
+- Ingen fuld OCPP-implementering.
+- Ingen selvstændigt deployede microservices eller eventbus.
+- Ingen dynamisk partneradministration.
+- Ingen komplet fakturering eller settlement.
+- Ingen realtidsbaseret maskinlæring.
+- Ingen dokumenteret belastningstest.
+- Ingen automatiseret produktionsdeployment.
+- Ingen automatiseret rollback eller løbende databasebackup.
+- Ingen dokumenterede realiserede økonomiske gevinster.
+
+En bestået sikkerhedsscanning er ikke dokumentation for,
+at løsningen er fri for sårbarheder.
+
+## Faglig dokumentation
+
+Se [docs/report-context.md](docs/report-context.md) for sammenhængen
+mellem arkitektur, Domain-Driven Design, datamodeller, økonomi,
+Business Intelligence, Machine Learning og DevSecOps.
+
+Projektstatus: Funktionel MVP, december 2026.
+'@ | Set-Content -Path README.md -Encoding UTF8
