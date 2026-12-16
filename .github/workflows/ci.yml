@@ -103,3 +103,13 @@ jobs:
           exit-code: "1"
           severity: "HIGH,CRITICAL"
           ignore-unfixed: true
+                # Dokumenterer også sårbarheder, hvor der endnu ikke findes en rettelse.
+      - name: Full container vulnerability report
+        if: ${{ always() }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "voltedge-platform:${{ github.sha }}"
+          format: "table"
+          exit-code: "0"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: false
