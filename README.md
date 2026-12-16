@@ -1,4 +1,3 @@
-@'
 # VoltEdge Platform
 
 Modulær integrations- og dataplatform udviklet som eksamensprojekt
@@ -247,4 +246,3 @@ mellem arkitektur, Domain-Driven Design, datamodeller, økonomi,
 Business Intelligence, Machine Learning og DevSecOps.
 
 Projektstatus: Funktionel MVP, december 2026.
-'@ | Set-Content -Path README.md -Encoding UTF8
