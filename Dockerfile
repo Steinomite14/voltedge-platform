@@ -2,6 +2,11 @@
 # Bruger Python 3.12 som fundament for vores container.
 FROM python:3.12-slim
 
+# Opdaterer systempakker for at reducere kendte sikkerhedssårbarheder.
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 # Undgår unødvendige cachefiler fra Python.
 ENV PYTHONDONTWRITEBYTECODE=1
 
@@ -19,6 +24,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Kopierer vores VoltEdge-backend ind i containeren.
 COPY app ./app
+
+# Kopierer Alembics konfiguration og databasemigrationer.
+COPY alembic.ini .
+COPY migrations ./migrations
 
 # Dokumenterer, hvilken port vores backend bruger.
 EXPOSE 8000

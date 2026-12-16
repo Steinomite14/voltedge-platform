@@ -4,14 +4,18 @@ services:
   # Kører vores FastAPI-backend.
   backend:
     build: .
-    
-        # Giver backenden adgang til databaseindstillingerne.
+
+    # Henter databaseindstillinger og API-nøgler.
     environment:
       POSTGRES_HOST: database
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      VENDOR_A_API_KEY: ${VENDOR_A_API_KEY}
+      VENDOR_B_API_KEY: ${VENDOR_B_API_KEY}
+      PARTNER_A_API_KEY: ${PARTNER_A_API_KEY}
+      PARTNER_B_API_KEY: ${PARTNER_B_API_KEY}
 
     # Gør vores API tilgængeligt lokalt.
     ports:
@@ -34,7 +38,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
-    # Bevarer vores data, når containeren fjernes.
+    # Bevarer data, når containeren fjernes.
     volumes:
       - postgres_data:/var/lib/postgresql/data
 

@@ -1,0 +1,189 @@
+name: VoltEdge CI Pipeline
+
+# Starter automatisk ved push og pull requests.
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+# Pipelinen får kun læseadgang til repositoryet.
+permissions:
+  contents: read
+
+jobs:
+
+  # Trin 1: Automatiserede tests.
+  test:
+    name: Automated Python Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Run automated tests
+        run: |
+          python -m pytest -v
+
+  # Trin 2: Sikkerhedsscanning af Python-afhængigheder.
+  dependency-security:
+    name: Dependency Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: |
+          python -m pip install pip-audit
+
+      - name: Scan Python dependencies
+        run: |
+          pip-audit -r requirements.txt
+
+  # Trin 3: Build og sikkerhedsscanning af Docker-image.
+  docker-build:
+    name: Docker Build and Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Starter kun, hvis tests og dependency-scanning består.
+    needs:
+      - test
+      - dependency-security
+
+    steps:
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: |
+          docker build -t voltedge-platform:${{ github.sha }} .
+
+      - name: Verify Docker image
+        run: |
+          docker image inspect voltedge-platform:${{ github.sha }}
+
+      # Scanner container-imaget for alvorlige sårbarheder.
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "voltedge-platform:${{ github.sha }}"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: true
+                # Dokumenterer også sårbarheder, hvor der endnu ikke findes en rettelse.
+      - name: Full container vulnerability report
+        if: ${{ always() }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "voltedge-platform:${{ github.sha }}"
+          format: "table"
+          exit-code: "0"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: false
+            # Trin 4: Automatisk udrulning til et midlertidigt testmiljø.
+  test-deployment:
+    name: Automated Test Deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Udrulning sker kun, hvis build og sikkerhedsscanning består.
+    needs:
+      - docker-build
+
+    # Midlertidige adgangsoplysninger til det isolerede testmiljø.
+    env:
+      POSTGRES_DB: voltedge_test
+      POSTGRES_USER: voltedge_test_user
+      POSTGRES_PASSWORD: ci_test_password
+      VENDOR_A_API_KEY: ci_vendor_a_key
+      VENDOR_B_API_KEY: ci_vendor_b_key
+      PARTNER_A_API_KEY: ci_partner_a_key
+      PARTNER_B_API_KEY: ci_partner_b_key
+
+    steps:
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      # Kontrollerer Docker Compose-konfigurationen.
+      - name: Validate Docker Compose
+        run: docker compose config --quiet
+
+      # Starter backend og PostgreSQL i testmiljøet.
+      - name: Deploy test environment
+        run: docker compose up -d --build
+
+      # Opretter databasens struktur gennem Alembic.
+      - name: Run database migrations
+        run: docker compose exec -T backend alembic upgrade head
+
+      # Opretter de analytiske views til Power BI.
+      - name: Create analytics views
+        run: |
+          docker compose exec -T backend python -m app.analytics.create_views
+
+      # Venter på, at API'et er klar til at modtage forespørgsler.
+      - name: Wait for backend
+        run: |
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              echo "Backend is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Backend failed to start"
+          exit 1
+
+      # Kontrollerer centrale funktioner efter udrulningen.
+      - name: Run API smoke tests
+        run: |
+          curl --fail --show-error http://127.0.0.1:8000/
+          curl --fail --show-error http://127.0.0.1:8000/health
+          curl --fail --show-error http://127.0.0.1:8000/health/database
+          curl --fail --show-error http://127.0.0.1:8000/api/v1/contexts
+          curl --fail --show-error http://127.0.0.1:8000/openapi.json
+
+      # Viser containerlogs, hvis udrulningen fejler.
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+      # Fjerner altid det midlertidige testmiljø.
+      - name: Clean up test environment
+        if: always()
+        run: docker compose down -v --remove-orphans
