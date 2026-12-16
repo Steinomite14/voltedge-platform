@@ -138,8 +138,5 @@ def database_health_check():
 # Registrerer ladestanderintegrationens API.
 app.include_router(charger_router)
 
-# Registrerer ladestanderintegrationens API.
-app.include_router(charger_router)
-
 # Registrerer partnerintegrationens API.
 app.include_router(partner_router)

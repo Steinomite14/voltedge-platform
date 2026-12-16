@@ -22,6 +22,9 @@ config = context.config
 # Registrerer databasemodellen til sessionsstyring.
 from app.session_management import models as session_models
 
+# Registrerer databasemodellen til Machine Learning.
+from app.anomaly_detection import models as anomaly_models
+
 # Konfigurerer logning af databasemigrationer.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
