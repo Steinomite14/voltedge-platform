@@ -2,6 +2,11 @@
 # Bruger Python 3.12 som fundament for vores container.
 FROM python:3.12-slim
 
+# Opdaterer systempakker for at reducere kendte sikkerhedssårbarheder.
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 # Undgår unødvendige cachefiler fra Python.
 ENV PYTHONDONTWRITEBYTECODE=1
 
