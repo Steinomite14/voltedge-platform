@@ -1,5 +1,8 @@
 
 services:
+  database:
+    ports:
+      - "127.0.0.1:5433:5432"
   backend:
 
     # Giver containeren direkte adgang til vores lokale kode.
