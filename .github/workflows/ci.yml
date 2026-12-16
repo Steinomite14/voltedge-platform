@@ -96,7 +96,7 @@ jobs:
 
       # Scanner container-imaget for alvorlige sårbarheder.
       - name: Scan Docker image with Trivy
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "voltedge-platform:${{ github.sha }}"
           format: "table"
