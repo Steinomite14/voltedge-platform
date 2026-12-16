@@ -11,7 +11,6 @@ on:
     branches:
       - main
 
-  # Gør det muligt at starte pipelinen manuelt.
   workflow_dispatch:
 
 # Pipelinen får kun læseadgang til repositoryet.
@@ -20,7 +19,7 @@ permissions:
 
 jobs:
 
-  # Trin 1: Automatisk test af applikationen.
+  # Trin 1: Automatiserede tests.
   test:
     name: Automated Python Tests
     runs-on: ubuntu-latest
@@ -47,14 +46,40 @@ jobs:
         run: |
           python -m pytest -v
 
-  # Trin 2: Bygger applikationens Docker-image.
-  docker-build:
-    name: Docker Image Build
+  # Trin 2: Sikkerhedsscanning af Python-afhængigheder.
+  dependency-security:
+    name: Dependency Security Scan
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
 
-    # Docker-build starter kun, hvis alle tests består.
-    needs: test
+    steps:
+
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: |
+          python -m pip install pip-audit
+
+      - name: Scan Python dependencies
+        run: |
+          pip-audit -r requirements.txt
+
+  # Trin 3: Build og sikkerhedsscanning af Docker-image.
+  docker-build:
+    name: Docker Build and Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Starter kun, hvis tests og dependency-scanning består.
+    needs:
+      - test
+      - dependency-security
 
     steps:
 
@@ -68,3 +93,13 @@ jobs:
       - name: Verify Docker image
         run: |
           docker image inspect voltedge-platform:${{ github.sha }}
+
+      # Scanner container-imaget for alvorlige sårbarheder.
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: "voltedge-platform:${{ github.sha }}"
+          format: "table"
+          exit-code: "1"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: false
